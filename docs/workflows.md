@@ -800,7 +800,7 @@ jobs:
 | `exclusions` | string | `"**/vendor/**,**/node_modules/**,**/*_test.go,**/testdata/**"` | No | Patterns excluded from analysis entirely |
 | `coverage-exclusions` | string | *(see below)* | No | Paths excluded from the **coverage % only** — still analyzed for bugs and smells |
 | `coverage-path` | string | `"coverage.out"` | No | Path to Go coverage file |
-| `artifact-name` | string | `"coverage-report"` | No | Artifact name containing the coverage report |
+| `artifact-name` | string | `"coverage-report"` | No | Artifact name containing the Go coverage report; `""` skips coverage (a Node SPA without tests) |
 | `integration-coverage` | boolean | `false` | No | Merge `coverage-integration.out` from `go-check.yml`'s integration job into the report |
 | `runs-on` | string | `"ubuntu-latest"` | No | Runner type |
 | `quality-gate-wait` | boolean | `true` | No | Wait for Quality Gate result |

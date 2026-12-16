@@ -28,7 +28,7 @@ on:
         type: string
         default: 'coverage.out'
       artifact-name:
-        description: 'Name of the artifact containing coverage report'
+        description: 'Name of the artifact containing the Go coverage report. Empty skips coverage (a Node SPA without tests).'
         required: false
         type: string
         default: 'coverage-report'
@@ -102,6 +102,7 @@ jobs:
           fetch-depth: 0  # Full history for proper blame information
 
       - name: Download coverage report
+        if: inputs.artifact-name != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # tag: v8.0.2
         with:
           name: ${{ inputs.artifact-name }}
@@ -117,13 +118,17 @@ jobs:
 
       - name: Resolve coverage report paths
         id: cov
+        env:
+          COVERAGE_PATH: ${{ inputs.coverage-path }}
         run: |
-          paths="${{ inputs.coverage-path }}"
-          if [ -f coverage-integration.out ]; then
-            paths="${paths},coverage-integration.out"
-          fi
-          echo "paths=${paths}" >> "$GITHUB_OUTPUT"
-          echo "coverage reportPaths: ${paths}"
+          paths=
+          [ -f "$COVERAGE_PATH" ] && paths="$COVERAGE_PATH"
+          [ -f coverage-integration.out ] && paths="${paths:+${paths},}coverage-integration.out"
+          # No Go coverage file (a Node caller): pass no reportPaths at all.
+          arg=
+          [ -n "$paths" ] && arg="-Dsonar.go.coverage.reportPaths=${paths}"
+          echo "arg=${arg}" >> "$GITHUB_OUTPUT"
+          echo "coverage reportPaths: ${paths:-none}"
 
       - name: Resolve server
         id: server
@@ -170,7 +175,7 @@ jobs:
             -Dsonar.sources=${{ inputs.sources }}
             -Dsonar.exclusions=${{ inputs.exclusions }}
             -Dsonar.coverage.exclusions=${{ inputs.coverage-exclusions }}
-            -Dsonar.go.coverage.reportPaths=${{ steps.cov.outputs.paths }}
+            ${{ steps.cov.outputs.arg }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           # SONAR_REGION (Cloud) or SONAR_HOST_URL (Server) comes from the
