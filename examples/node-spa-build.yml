@@ -51,7 +51,7 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   build:
-    needs: [check, security, gitleaks, sonar]
+    needs: [check, gitleaks]
     uses: duynhlab/gha-workflows/.github/workflows/build.yml@<sha> # main
     with:
       image-name: my-spa

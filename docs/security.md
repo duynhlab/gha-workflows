@@ -109,7 +109,7 @@ Diagrams for the pull request, push and scheduled flows are maintained in
 | Event | What runs | What blocks |
 |-------|-----------|-------------|
 | `pull_request` | Govulncheck (Go), Dependency Review | The Security Gate fails the workflow; require it in the ruleset to block the merge |
-| `push` | Govulncheck (Go); Dependency Review is skipped | `build` waits for `security`, so a blocking finding stops the image push and no deployable tag appears |
+| `push` | Govulncheck (Go); Dependency Review is skipped | The run turns red and `notify` reports it; `build` does not wait for `security`, because the pull request already passed the same gate |
 | `schedule` | Govulncheck (Go) | Nothing — refreshes the alert baseline in the Security tab |
 
 Keep the schedule in its own caller (`security-scheduled.yml`), never in the build caller —

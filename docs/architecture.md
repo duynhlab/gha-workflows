@@ -70,13 +70,10 @@ flowchart TD
     CHECK --> SONAR
     GITLEAKS --> SONAR
     CHECK --> BUILD
-    SEC --> BUILD
-    GITLEAKS --> BUILD
     SONAR --> BUILD
     BUILD --> SIGN
     BUILD -.-> TRIVY_RPT
     CHECK --> RELEASE
-    SEC --> RELEASE
     SONAR --> RELEASE
 
     PRCHECKS --> NOTIFY
@@ -152,15 +149,12 @@ flowchart TD
     CHECK --> SONAR
     GITLEAKS --> SONAR
     CHECK --> BUILD
-    SEC --> BUILD
-    GITLEAKS --> BUILD
     SONAR --> BUILD
     BUILD -->|"scans pass"| SIGN
     BUILD -.->|"optional"| TRIVY_RPT
     BUILD -.->|"scan fails"| FAIL
     SEC -.->|"Security Gate fails"| FAIL
     CHECK --> RELEASE
-    SEC --> RELEASE
     SONAR --> RELEASE
 
     BUILD --> NOTIFY["status.yml"]
@@ -169,9 +163,10 @@ flowchart TD
     RELEASE --> NOTIFY
 ```
 
-> Because `build` waits for `security`, a Govulncheck gate failure means no new image reaches
-> GHCR, so no deployable tag appears. This is the source and dependency gate; the image
-> Trivy gate, SBOM and Cosign are a separate supply-chain layer.
+> `build` waits for `check` and `sonar`, not for `security`. A Govulncheck failure turns the
+> run red and `notify` reports it, but an image built from tested code is still pushed: a new
+> advisory should not hold back a build, and the pull request already ran the same gate. The
+> image Trivy gate, SBOM and Cosign are a separate supply-chain layer.
 
 ## Scheduled security scan
 

@@ -64,10 +64,10 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  # Explicit dependencies (gitleaks listed directly rather than relying on the
-  # sonar edge) so the gate graph is auditable at a glance.
+  # security runs alongside and only notify waits for it: a new advisory
+  # should fail the run, not hold back an image already built from tested code.
   build:
-    needs: [check, security, gitleaks, sonar]
+    needs: [check, sonar]
     uses: duynhlab/gha-workflows/.github/workflows/build.yml@<sha> # main
     with:
       image-name: my-service
@@ -103,7 +103,7 @@ jobs:
       id-token: write
 
   release-binary:
-    needs: [check, security, gitleaks, sonar]
+    needs: [check, sonar]
     if: startsWith(github.ref, 'refs/tags/v')
     uses: duynhlab/gha-workflows/.github/workflows/goreleaser.yml@<sha> # main
     # Permissions only shrink down a reusable-workflow call: goreleaser.yml
