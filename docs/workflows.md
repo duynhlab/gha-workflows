@@ -796,7 +796,7 @@ jobs:
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
 | `project-key` | string | - | **Yes** | SonarCloud project key (e.g. `org_project-name`) |
-| `organization` | string | - | **Yes** | SonarCloud organization |
+| `organization` | string | `""` | For Cloud | SonarQube Cloud organization; leave empty with `host-url` |
 | `sources` | string | `"."` | No | Comma-separated source directories |
 | `exclusions` | string | `"**/vendor/**,**/node_modules/**,**/*_test.go,**/testdata/**"` | No | Patterns excluded from analysis entirely |
 | `coverage-exclusions` | string | *(see below)* | No | Paths excluded from the **coverage % only** — still analyzed for bugs and smells |
@@ -808,6 +808,7 @@ jobs:
 | `quality-gate-timeout` | number | `300` | No | Quality Gate polling timeout (seconds) |
 | `fail-on-quality-gate` | boolean | `true` | No | Fail the job if the Quality Gate fails |
 | `region` | string | `"us"` | No | SonarQube Cloud region of the organization: `us` (`sonarqube.us`), `au` (`sonarqube.au`) or `eu` (`sonarcloud.io`). Passed to the scanner as `SONAR_REGION`; the token must come from the same region |
+| `host-url` | string | `""` | No | SonarQube Server URL for a self-hosted server; when set it wins over `region` and is passed as `SONAR_HOST_URL` |
 
 Default `coverage-exclusions` — bootstrap, wiring, migrations and mocks, which drag the coverage number down without saying anything about test quality:
 
