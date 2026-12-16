@@ -503,7 +503,7 @@ jobs:
 | `dockerfile` | string | `"Dockerfile"` | No | Path to Dockerfile |
 | `context` | string | `"."` | No | Docker build context |
 | `push` | boolean | `false` | No | Push image to registry. `false` builds every platform without scanning or pushing (Dockerfile verification, e.g. on pull requests) |
-| `platforms` | string | `"linux/amd64"` | No | Target platforms of the pushed index |
+| `platforms` | string | `"linux/amd64,linux/arm64"` | No | Target platforms of the pushed index (Kind on Apple Silicon pulls arm64) |
 | `build-args` | string | `""` | No | Build-time variables |
 | `tags` | string | `""` | No | Custom tags (comma-separated); empty = default tagging |
 | `runs-on` | string | `"ubuntu-latest"` | No | Runner type |
@@ -583,7 +583,7 @@ jobs:
       packages: read   # pull the registry build cache
 ```
 
-> `--load` (used for local scanning) only supports single-platform builds, so the Trivy gate exercises the **runner's** architecture only — amd64 on `ubuntu-latest`. The default `platforms` is therefore `linux/amd64`, so the scanned platform is the whole pushed image. Passing a multi-arch list pushes platforms the gate never scanned.
+> `--load` (used for local scanning) only supports single-platform builds, so the Trivy gate exercises the **runner's** architecture only — amd64 on `ubuntu-latest`. The arm64 leg is therefore scanned after the push, by digest, at the same `scan-block-severity`; a finding there fails the job, so `docker-sign` does not sign the image.
 >
 > Cross-compile in the Dockerfile, or the arm64 leg runs the entire builder stage under QEMU: `FROM --platform=$BUILDPLATFORM …`, `ARG TARGETOS TARGETARCH`, then `GOARCH=${TARGETARCH} go build`. With it the arm64 leg costs under a minute; without it, minutes to tens of minutes.
 

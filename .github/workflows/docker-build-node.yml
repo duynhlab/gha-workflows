@@ -39,8 +39,7 @@ on:
         description: 'Target platforms for build (e.g., linux/amd64,linux/arm64)'
         required: false
         type: string
-        # amd64 only: every cluster runs amd64, and Trivy scans one platform.
-        default: 'linux/amd64'
+        default: 'linux/amd64,linux/arm64'
       build-args:
         description: 'List of build-time variables'
         required: false
@@ -284,6 +283,24 @@ jobs:
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}/${{ inputs.image-name }}:cache-${{ github.ref_name }},mode=max
           provenance: true
           sbom: ${{ inputs.sbom }}
+
+      # ── Scan the arm64 leg of the pushed index ──
+      # The pre-push scan above covers only the runner's amd64 (`load: true` is
+      # single-platform). A block-severity finding here fails the job, so the
+      # caller's docker-sign does not sign the image.
+      - name: Trivy scan arm64 (pushed digest)
+        if: steps.push.outputs.digest != '' && contains(inputs.platforms, 'linux/arm64')
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}@${{ steps.push.outputs.digest }}
+          format: table
+          severity: ${{ inputs.scan-block-severity }}
+          exit-code: '1'
+          ignore-unfixed: ${{ inputs.scan-ignore-unfixed }}
+          trivyignores: ${{ inputs.scan-trivyignores }}
+          scanners: 'vuln'
 
       # ── Build without scan (when scan-before-push is false) ──
       - name: Build and push (no pre-scan)
