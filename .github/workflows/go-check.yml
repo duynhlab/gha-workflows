@@ -88,6 +88,8 @@ jobs:
   test:
     name: Test
     timeout-minutes: 60
+    permissions:
+      contents: read
     runs-on: ${{ inputs.runs-on }}
     steps:
       - name: Checkout
@@ -122,7 +124,7 @@ jobs:
 
       - name: Coverage Report Summary
         if: success()
-        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@main
+        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@3d6670ab2497882636f8c638edb722dde47b95e7 # this repo; bump with the action
         with:
           coverage-file: coverage.out
           title: Unit Test Coverage
@@ -131,6 +133,8 @@ jobs:
   integration:
     name: Integration Test
     if: ${{ inputs.integration }}
+    permissions:
+      contents: read
     timeout-minutes: 30
     runs-on: ${{ inputs.runs-on }}
     steps:
@@ -164,7 +168,7 @@ jobs:
 
       - name: Coverage Report Summary
         if: success()
-        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@main
+        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@3d6670ab2497882636f8c638edb722dde47b95e7 # this repo; bump with the action
         with:
           coverage-file: coverage-integration.out
           title: Integration Test Coverage
@@ -173,6 +177,8 @@ jobs:
   test-stable:
     name: Test (stable)
     if: ${{ inputs.test-stable }}
+    permissions:
+      contents: read
     timeout-minutes: 60
     runs-on: ${{ inputs.runs-on }}
     continue-on-error: true
@@ -197,6 +203,8 @@ jobs:
   lint:
     name: Lint
     timeout-minutes: 30
+    permissions:
+      contents: read
     runs-on: ${{ inputs.runs-on }}
     if: github.event_name == 'pull_request' && inputs.lint
     steps:
