@@ -14,7 +14,7 @@ inputs:
     default: ''
   scan-mode:
     required: false
-    description: 'Scan mode: "auto" (PR=diff, push=full), "full", or "diff"'
+    description: 'Scan mode: "auto" (PR=diff, push=full), "full" (history of the checked-out commit), or "diff"'
     default: 'auto'
   fail-on-leak:
     required: false
@@ -98,7 +98,11 @@ runs:
             echo "No PR SHAs available, falling back to full scan"
           fi
         else
-          echo "Running full history scan"
+          # Without --log-opts gitleaks runs `git log --all`, so a secret on an
+          # unmerged PR branch would fail this branch's build. Scan only the
+          # history of the checked-out commit.
+          ARGS+=(--log-opts="${GITHUB_SHA}")
+          echo "Running full history scan of ${GITHUB_SHA}"
         fi
 
         SCAN_EXIT=0

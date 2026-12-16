@@ -49,7 +49,7 @@ the intent really is to freeze consumers on a release line.
 
 **Purpose:** Pull request validation and notifications
 **Trigger:** PR events only
-**Features:** Branch validation (gitflow prefixes), CODEOWNERS tagging, Slack event notifications
+**Features:** Branch validation (gitflow prefixes on PRs into `main` or `dev`; `dev` itself is accepted as the source of a PR into `main`, the release promotion), CODEOWNERS tagging, Slack event notifications
 
 > Requires a valid CODEOWNERS file in the caller repo for owner mentions in Slack. See [configuration.md#codeowners](configuration.md#codeowners) for format and placement.
 
@@ -269,7 +269,7 @@ For the security policy, rollout phases, ruleset settings and exception process,
 
 **Purpose:** Secret scanning for source code and git history
 **Trigger:** Caller-defined (recommended on PR + push)
-**Features:** Gitleaks CLI binary (MIT, open-source), auto PR diff / full scan, SARIF upload to GitHub Security tab, job summary
+**Features:** Gitleaks CLI binary (MIT, open-source), auto PR diff / full scan (the history of the checked-out commit, not every branch), SARIF upload to GitHub Security tab, job summary
 
 > Uses a composite action ([`gitleaks`](actions.md#gitleaks)) that downloads the gitleaks binary directly. No license key required — works for both personal and organization repositories.
 
