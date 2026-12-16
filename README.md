@@ -71,7 +71,7 @@ once no repository calls them. A caller pinned to an older SHA keeps working.
 | **[docs/architecture.md](docs/architecture.md)** | Pipeline diagrams: PR, push to main, scheduled scan |
 | **[docs/configuration.md](docs/configuration.md)** | Required secrets, prerequisites, CODEOWNERS |
 | **[docs/troubleshooting.md](docs/troubleshooting.md)** | Common failures and fixes |
-| **[examples/](examples/)** | Copy-paste caller workflows for a Go service |
+| **[examples/](examples/)** | Copy-paste caller workflows for a Go service and a Node SPA |
 
 Start at **[docs/](docs/)** for the full index.
 

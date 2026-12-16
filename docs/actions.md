@@ -4,13 +4,14 @@ The composite actions in `.github/actions/` are building blocks used internally 
 workflows. You normally consume them indirectly — call the workflow, not the action. They are
 documented here for the cases where you are building a custom workflow, or debugging one.
 
-Reference them as `duynhlab/gha-workflows/.github/actions/<name>@main`. A relative path
+Reference them as `duynhlab/gha-workflows/.github/actions/<name>@<sha> # main`, pinned like the
+workflows. A relative path
 (`./.github/actions/...`) does **not** work from another repository, because the checkout in a
 reusable workflow is the caller's repository, not this one.
 
 | Action | Used by | Purpose |
 |--------|---------|---------|
-| [`coverage-summary`](#coverage-summary) | `go-check.yml` | Go coverage job summary |
+| [`coverage-summary`](#coverage-summary) | `check.yml` | Go coverage job summary |
 | [`gitleaks`](#gitleaks) | `gitleaks.yml` | Secret scanning via the gitleaks CLI |
 | [`slack-notification`](#slack-notification) | `status.yml` | Slack CI status message |
 
@@ -40,7 +41,7 @@ collapsible per-package breakdown.
 
 ```yaml
 - name: Coverage Report Summary
-  uses: duynhlab/gha-workflows/.github/actions/coverage-summary@main
+  uses: duynhlab/gha-workflows/.github/actions/coverage-summary@<sha> # main
   with:
     coverage-file: coverage.out
     title: Unit Test Coverage
@@ -55,6 +56,10 @@ collapsible per-package breakdown.
 **Purpose:** Download the gitleaks CLI binary and scan source code / git history for leaked
 secrets. Produces a SARIF report and a job summary. No license key required — the CLI is
 MIT-licensed.
+
+Findings are redacted in the log (`--redact`). `full` mode scans only the history of the
+checked-out commit (`--log-opts=$GITHUB_SHA`), not every branch; `diff` mode scans the PR's
+base..head range.
 
 ### Inputs
 
@@ -86,7 +91,7 @@ can walk the git log.
 
 - name: Run Gitleaks
   id: gitleaks
-  uses: duynhlab/gha-workflows/.github/actions/gitleaks@main
+  uses: duynhlab/gha-workflows/.github/actions/gitleaks@<sha> # main
   with:
     scan-mode: auto
 ```
@@ -127,7 +132,7 @@ can walk the git log.
 
 ```yaml
 - name: Slack CI Notification
-  uses: duynhlab/gha-workflows/.github/actions/slack-notification@main
+  uses: duynhlab/gha-workflows/.github/actions/slack-notification@<sha> # main
   with:
     channel_id: "C0AD82A9A74"
     status: ${{ job.status }}

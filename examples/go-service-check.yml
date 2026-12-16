@@ -1,87 +1,87 @@
 # Copy to a Go service repo as .github/workflows/check.yml
 #
-# Pull-request pipeline: quality, secrets and security scanning run in parallel.
-# `go-security` deliberately does NOT sit behind sonar — chaining it would add its
-# duration to the PR critical path for no benefit.
+# Pull-request pipeline: tests, secrets and dependency scanning run in
+# parallel. `security` deliberately does NOT sit behind sonar — chaining it
+# would add its duration to the PR critical path for no benefit.
 #
-# Required status checks to configure on main:
-#   go-check / Test
-#   gitleaks / Gitleaks Scan
-#   go-security / Security Gate
-#   SonarCloud Quality Gate (if enforced)
-#   + Code Scanning merge protection for CodeQL alerts (High or higher)
+# Check names are `<job id> / <job name>`, so keep the job ids below:
+#   check / Test               required by the ruleset
+#   security / Security Gate   recommended
+#   gitleaks / Gitleaks Scan   recommended
+#   SonarQube Quality Gate     if enforced
+#
+# Replace <sha> with the full commit SHA of gha-workflows main; Dependabot
+# bumps it from there.
 
 name: Check
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [dev, main]
 
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
+# Jobs without their own block get these; the rest add what they need.
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
 jobs:
   pr-checks:
-    uses: duynhlab/gha-workflows/.github/workflows/pr-checks.yml@main
+    uses: duynhlab/gha-workflows/.github/workflows/pr-checks.yml@<sha> # main
     with:
       slack_channel_id: "C0AD82A9A74"
     secrets:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
 
-  go-check:
-    uses: duynhlab/gha-workflows/.github/workflows/go-check.yml@main
+  check:
+    uses: duynhlab/gha-workflows/.github/workflows/check.yml@<sha> # main
     with:
+      language: go
       command-test: 'go test -race -coverprofile=coverage.out -covermode=atomic ./...'
       lint: true
-    secrets: inherit
+      # integration: true   # go test -tags=integration; needs Docker (ubuntu-latest has it)
 
-  gitleaks:
-    uses: duynhlab/gha-workflows/.github/workflows/gitleaks.yml@main
+  # Govulncheck + Dependency Review behind one Security Gate. No CodeQL:
+  # SonarQube covers SAST. Dependency Review needs the dependency graph on.
+  security:
+    uses: duynhlab/gha-workflows/.github/workflows/security.yml@<sha> # main
+    with:
+      language: go
+      # Set false while baselining a repo that still has findings, then flip
+      # to true once the reachable vulnerabilities are fixed.
+      govulncheck-enforce: true
+      dependency-review-severity: critical
+    # No `secrets: inherit` — the scanners need no secrets. Permissions only
+    # shrink down a reusable-workflow call, so grant what the nested jobs need.
     permissions:
       contents: read
       security-events: write
 
-  # CodeQL (go) + Govulncheck + Dependency Review behind one Security Gate.
-  go-security:
-    uses: duynhlab/gha-workflows/.github/workflows/go-security.yml@main
-    with:
-      go-version-file: go.mod
-      go-working-directory: .
-      # Set false while baselining a repo that still has findings, then flip to
-      # true once the reachable vulnerabilities are fixed.
-      govulncheck-enforce: true
-      dependency-review-severity: critical
-      # Leave scan-actions false in services: CodeQL cannot analyze the reusable
-      # workflows that live in gha-workflows from here anyway.
-      scan-actions: false
-      # Keep allowed-licenses empty until Legal approves a policy — an empty
-      # value skips the license check instead of enforcing someone else's list.
-      allowed-licenses: ''
-      license-enforce: false
-    # No `secrets: inherit` — the security scanners need no secrets.
-    # Permissions can only be kept or reduced down the call chain, so the caller
-    # must grant the maximum the nested jobs need.
+  gitleaks:
+    uses: duynhlab/gha-workflows/.github/workflows/gitleaks.yml@<sha> # main
     permissions:
-      actions: read
       contents: read
-      pull-requests: read
       security-events: write
 
   sonar:
-    needs: [go-check, gitleaks]
-    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@main
+    needs: [check, gitleaks]
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@<sha> # main
     with:
       project-key: my-org_my-service
       organization: my-org
+      # region: us          # default; eu = sonarcloud.io, au = sonarqube.au
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   # notify reports results — never make it a required status check.
   notify:
-    needs: [pr-checks, go-check, gitleaks, go-security, sonar]
+    needs: [pr-checks, check, security, gitleaks, sonar]
     if: always() && github.actor != 'dependabot[bot]'
-    uses: duynhlab/gha-workflows/.github/workflows/status.yml@main
+    uses: duynhlab/gha-workflows/.github/workflows/status.yml@<sha> # main
     with:
       slack_channel_id: "C0AD82A9A74"
       slack_thread_ts: ${{ needs.pr-checks.outputs.slack_thread_ts }}
