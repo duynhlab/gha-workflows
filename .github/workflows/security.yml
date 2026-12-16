@@ -1,0 +1,129 @@
+name: Security
+
+# Dependency security for a Go or Node repository. Source scanning (SAST) is
+# SonarQube's job (sonarqube.yml), so there is no CodeQL here.
+#
+#   govulncheck        language: go   reachable Go dependency vulnerabilities
+#   dependency-review  PR only        new dependencies + license policy
+#   security-gate      always         one stable check name for a Ruleset
+#
+# The caller grants the permissions the nested jobs need:
+#
+#   permissions:
+#     contents: read
+#     security-events: write
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        description: 'go or node'
+        required: false
+        type: string
+        default: 'go'
+      runs-on:
+        description: 'Runner type'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+      go-version-file:
+        description: 'Path to go.mod, used to pick the Go version'
+        required: false
+        type: string
+        default: 'go.mod'
+      go-working-directory:
+        description: 'Directory to run govulncheck in (for nested modules)'
+        required: false
+        type: string
+        default: '.'
+      govulncheck-enforce:
+        description: 'Fail on govulncheck findings. Set false to baseline a repo that is not clean yet.'
+        required: false
+        type: boolean
+        default: true
+      govulncheck-version:
+        description: 'Pinned golang.org/x/vuln version'
+        required: false
+        type: string
+        default: 'v1.6.0'
+      govulncheck-build-tags:
+        description: 'Comma-separated build tags for govulncheck'
+        required: false
+        type: string
+        default: ''
+      dependency-review-severity:
+        description: 'Minimum severity that blocks a PR: low, moderate, high, critical'
+        required: false
+        type: string
+        default: 'critical'
+      dependency-review-scopes:
+        description: 'Dependency scopes to block on (comma-separated)'
+        required: false
+        type: string
+        default: 'runtime'
+
+permissions: {}
+
+jobs:
+  govulncheck:
+    if: inputs.language == 'go'
+    uses: ./.github/workflows/govulncheck.yml
+    with:
+      runs-on: ${{ inputs.runs-on }}
+      go-version-file: ${{ inputs.go-version-file }}
+      working-directory: ${{ inputs.go-working-directory }}
+      govulncheck-version: ${{ inputs.govulncheck-version }}
+      build-tags: ${{ inputs.govulncheck-build-tags }}
+      enforce: ${{ inputs.govulncheck-enforce }}
+    permissions:
+      contents: read
+      security-events: write
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/dependency-review.yml
+    with:
+      runs-on: ${{ inputs.runs-on }}
+      fail-on-severity: ${{ inputs.dependency-review-severity }}
+      fail-on-scopes: ${{ inputs.dependency-review-scopes }}
+    permissions:
+      contents: read
+
+  security-gate:
+    name: Security Gate
+    if: always()
+    needs: [govulncheck, dependency-review]
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Evaluate scanner results
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          GOVULNCHECK: ${{ needs.govulncheck.result }}
+          DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          case "$LANGUAGE" in go|node) ;; *) echo "::error::language must be go or node"; exit 1 ;; esac
+
+          fail=0
+          # "skipped" is fine only where the scanner is not meant to run.
+          check() { # label result expected-to-run
+            if [ "$2" = "success" ] || { [ "$2" = "skipped" ] && [ "$3" = "false" ]; }; then
+              echo "| $1 | $2 |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $1 | **$2** |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::$1 did not succeed (result: $2)."
+              fail=1
+            fi
+          }
+          {
+            echo "### Security Gate ($LANGUAGE)"
+            echo ""
+            echo "| Scanner | Result |"
+            echo "|---------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          check "govulncheck" "$GOVULNCHECK" "$([ "$LANGUAGE" = go ] && echo true || echo false)"
+          check "Dependency Review" "$DEPENDENCY_REVIEW" "$IS_PR"
+          exit "$fail"
