@@ -46,7 +46,7 @@ Complete caller workflows for a Go service: **[examples/](examples/)**.
 | **[govulncheck.yml](.github/workflows/govulncheck.yml)** | Go dependency vulnerabilities | Reachability analysis, pinned tool version, real blocking gate, SARIF |
 | **[dependency-review.yml](.github/workflows/dependency-review.yml)** | PR dependency + license policy | Blocks new vulnerable dependencies, license audit split from the vuln gate |
 | **[docker-build-go.yml](.github/workflows/docker-build-go.yml)** | Docker build (Go) | **Scan-before-push**, immutable tags, multi-platform, caching, provenance |
-| **[docker-build-node.yml](.github/workflows/docker-build-node.yml)** | Docker build (Node) | **Scan-before-push**, same contract as the Go builder, also publishes `:latest` |
+| **[docker-build-node.yml](.github/workflows/docker-build-node.yml)** | Docker build (Node) | **Scan-before-push**, same contract and tags as the Go builder |
 | **[trivy-scan.yml](.github/workflows/trivy-scan.yml)** | Image vulnerability report | Trivy post-push scan, SARIF, Google Sheets reporting |
 | **[docker-sign.yml](.github/workflows/docker-sign.yml)** | Cosign image signing | Keyless OIDC signing |
 | **[goreleaser.yml](.github/workflows/goreleaser.yml)** | Go binary release (on `v*` tags) | Archives, `checksums.txt`, cosign signature, syft SBOMs |

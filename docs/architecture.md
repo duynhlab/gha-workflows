@@ -32,8 +32,7 @@ flowchart TD
     NODE -.->|"optional"| TRIVY_RPT
 ```
 
-The builders differ in tagging: the Go builder emits **immutable tags only**, the Node builder
-also publishes `:latest` and branch tags. See
+Both builders emit **immutable tags only**: no `:latest`, no branch tags. See
 [workflows.md — Container images](workflows.md#container-images).
 
 ## Overall CI flow

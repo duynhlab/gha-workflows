@@ -39,7 +39,8 @@ on:
         description: 'Target platforms for build (e.g., linux/amd64,linux/arm64)'
         required: false
         type: string
-        default: 'linux/amd64,linux/arm64'
+        # amd64 only: every cluster runs amd64, and Trivy scans one platform.
+        default: 'linux/amd64'
       build-args:
         description: 'List of build-time variables'
         required: false
@@ -140,13 +141,15 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}
+          # metadata-action adds :latest to semver tags unless told not to.
+          flavor: latest=false
+          # Same tags as the Go builder: no :latest, no :<branch>.
           tags: |
-            type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            # A tag build would re-push sha-<short> with a new digest; skip it there.
+            type=sha,prefix=sha-,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
             ${{ inputs.tags }}
 
       # ── Build locally for scanning (--load, single platform) ──
