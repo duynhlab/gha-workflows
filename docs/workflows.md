@@ -503,7 +503,7 @@ jobs:
 | `dockerfile` | string | `"Dockerfile"` | No | Path to Dockerfile |
 | `context` | string | `"."` | No | Docker build context |
 | `push` | boolean | `false` | No | Push image to registry. `false` builds every platform without scanning or pushing (Dockerfile verification, e.g. on pull requests) |
-| `platforms` | string | `"linux/amd64,linux/arm64"` | No | Target platforms of the pushed index |
+| `platforms` | string | `"linux/amd64"` | No | Target platforms of the pushed index |
 | `build-args` | string | `""` | No | Build-time variables |
 | `tags` | string | `""` | No | Custom tags (comma-separated); empty = default tagging |
 | `runs-on` | string | `"ubuntu-latest"` | No | Runner type |
@@ -530,7 +530,7 @@ jobs:
 ## docker-build-go.yml
 
 **Purpose:** Build a Go service Docker image, scan it, and push to GHCR only if clean
-**Tagging:** **Immutable only** — `sha-<short>` for branch pushes, `pr-<n>` for pull requests, `X.Y.Z` + `X.Y` for `v*` tags. No `:latest`, no branch-named tags.
+**Tagging:** **Immutable only** — `sha-<short>` for branch pushes, `pr-<n>` for pull requests, `X.Y.Z` + `X.Y` for `v*` tags. No `:latest`, no branch-named tags. A tag build does not re-push `sha-<short>`, so that tag keeps the digest (and signature) of the branch build.
 
 The immutable tagging is deliberate: it pairs with digest-pinned deployments, so a redeploy always resolves to the exact artifact that was scanned and signed.
 
@@ -583,7 +583,7 @@ jobs:
       packages: read   # pull the registry build cache
 ```
 
-> `--load` (used for local scanning) only supports single-platform builds, so the Trivy gate exercises the **runner's** architecture only — amd64 on `ubuntu-latest`. The default `platforms` is multi-arch, so the arm64 layers of the pushed index go out unscanned; the gate blocks the push on an amd64 finding, and an arm64-only regression would not be caught. Pass `platforms: linux/amd64` if you need the scanned artifact to be the whole pushed artifact.
+> `--load` (used for local scanning) only supports single-platform builds, so the Trivy gate exercises the **runner's** architecture only — amd64 on `ubuntu-latest`. The default `platforms` is therefore `linux/amd64`, so the scanned platform is the whole pushed image. Passing a multi-arch list pushes platforms the gate never scanned.
 >
 > Cross-compile in the Dockerfile, or the arm64 leg runs the entire builder stage under QEMU: `FROM --platform=$BUILDPLATFORM …`, `ARG TARGETOS TARGETARCH`, then `GOARCH=${TARGETARCH} go build`. With it the arm64 leg costs under a minute; without it, minutes to tens of minutes.
 
@@ -592,11 +592,10 @@ jobs:
 ## docker-build-node.yml
 
 **Purpose:** Build a Node.js service Docker image, scan it, and push to GHCR only if clean
-**Tagging:** branch name, `sha-<short>`, `pr-<n>`, semver on `v*` tags, **plus `:latest` on the default branch**
+**Tagging:** the same as the Go builder
 
 Inputs and outputs are identical to the [shared contract](#shared-inputs) above.
 
-> Unlike the Go builder, this one publishes mutable tags (`:latest` and branch tags). If you deploy from a mutable tag, the running image can change without a new digest — prefer deploying by digest.
 
 ### Usage
 

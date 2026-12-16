@@ -72,6 +72,7 @@ runs:
           --exit-code "${EXIT_CODE_FLAG}"
           --no-banner
           --verbose
+          --redact
         )
 
         if [ -n "${{ inputs.config-path }}" ]; then
