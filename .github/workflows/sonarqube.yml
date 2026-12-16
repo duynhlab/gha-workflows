@@ -61,6 +61,14 @@ on:
         required: false
         type: boolean
         default: true
+      region:
+        description: >-
+          SonarQube Cloud region of the organization: 'us' (https://sonarqube.us),
+          'au' (https://sonarqube.au) or 'eu' (https://sonarcloud.io). The
+          duynhlab organization is in the US region.
+        required: false
+        type: string
+        default: 'us'
     secrets:
       SONAR_TOKEN:
         description: 'SonarCloud authentication token'
@@ -109,6 +117,20 @@ jobs:
           echo "paths=${paths}" >> "$GITHUB_OUTPUT"
           echo "coverage reportPaths: ${paths}"
 
+      - name: Resolve region
+        id: region
+        env:
+          REGION: ${{ inputs.region }}
+        run: |
+          case "$REGION" in
+            us) url=https://sonarqube.us; scanner_region=us ;;
+            au) url=https://sonarqube.au; scanner_region=au ;;
+            eu|'') url=https://sonarcloud.io; scanner_region= ;;
+            *) echo "::error::region must be us, au or eu (got '$REGION')"; exit 1 ;;
+          esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "scanner-region=$scanner_region" >> "$GITHUB_OUTPUT"
+
       - name: SonarCloud Scan
         uses: sonarsource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # tag: v8.3.0
         with:
@@ -121,7 +143,9 @@ jobs:
             -Dsonar.go.coverage.reportPaths=${{ steps.cov.outputs.paths }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: https://sonarcloud.io
+          # The scanner picks the server from the region (EU when empty), so
+          # no host URL is set here.
+          SONAR_REGION: ${{ steps.region.outputs.scanner-region }}
 
       - name: SonarCloud Quality Gate
         id: qg
@@ -151,4 +175,4 @@ jobs:
           echo "| Enforced (fail-on-gate) | \`${{ inputs.fail-on-quality-gate }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Project Key | \`${{ inputs.project-key }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Organization | \`${{ inputs.organization }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Dashboard | [View on SonarCloud](https://sonarcloud.io/project/overview?id=${{ inputs.project-key }}) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Dashboard | [View on SonarQube Cloud](${{ steps.region.outputs.url }}/project/overview?id=${{ inputs.project-key }}) |" >> $GITHUB_STEP_SUMMARY

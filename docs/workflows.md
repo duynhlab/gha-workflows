@@ -807,6 +807,7 @@ jobs:
 | `quality-gate-wait` | boolean | `true` | No | Wait for Quality Gate result |
 | `quality-gate-timeout` | number | `300` | No | Quality Gate polling timeout (seconds) |
 | `fail-on-quality-gate` | boolean | `true` | No | Fail the job if the Quality Gate fails |
+| `region` | string | `"us"` | No | SonarQube Cloud region of the organization: `us` (`sonarqube.us`), `au` (`sonarqube.au`) or `eu` (`sonarcloud.io`). Passed to the scanner as `SONAR_REGION`; the token must come from the same region |
 
 Default `coverage-exclusions` — bootstrap, wiring, migrations and mocks, which drag the coverage number down without saying anything about test quality:
 
@@ -818,7 +819,7 @@ Default `coverage-exclusions` — bootstrap, wiring, migrations and mocks, which
 
 | Secret | Required | Description |
 |--------|----------|-------------|
-| `SONAR_TOKEN` | **Yes** | SonarCloud authentication token |
+| `SONAR_TOKEN` | **Yes** | SonarQube Cloud token from the organization's region (a `sonarcloud.io` token is rejected by `sonarqube.us` and the reverse) |
 
 ### Usage
 
