@@ -24,13 +24,19 @@ on:
 
 jobs:
   validate-pr:
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    if: ${{ github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'dev') }}
     runs-on: ${{ inputs.runs-on }}
     steps:
     - name: Validate Source Branch
       env:
         HEAD_REF: ${{ github.head_ref }}
+        BASE_REF: ${{ github.base_ref }}
       run: |
+        # A dev -> main PR is the release promotion of the dev/main model.
+        if [ "$BASE_REF" = "main" ] && [ "$HEAD_REF" = "dev" ]; then
+          echo "Promotion PR: dev -> main"
+          exit 0
+        fi
         # Allow standard gitflow/trunk-based prefixes.
         # HEAD_REF is passed via env (not interpolated into the script) to avoid
         # shell injection from an attacker-controlled branch name.
