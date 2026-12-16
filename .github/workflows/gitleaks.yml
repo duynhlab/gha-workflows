@@ -58,7 +58,7 @@ jobs:
 
       - name: Run Gitleaks
         id: gitleaks
-        uses: duynhlab/gha-workflows/.github/actions/gitleaks@main
+        uses: duynhlab/gha-workflows/.github/actions/gitleaks@c928403ffbd40f1b5b05147ea553024bab253cc5 # this repo; bump with the action
         with:
           version: ${{ inputs.gitleaks-version }}
           config-path: ${{ inputs.config-path }}
