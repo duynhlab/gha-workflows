@@ -1,0 +1,77 @@
+# Copy to a Node SPA repo as .github/workflows/check.yml
+#
+# The same pipeline and check names as a Go service; `language: node` picks
+# the steps. Needs a committed package-lock.json and `build` and `lint`
+# scripts in package.json.
+#
+#   check / Test               npm ci + npm run build (+ command-test if set)
+#   check / Lint               npm ci + npm run lint
+#   security / Security Gate   Dependency Review (no govulncheck for Node)
+#
+# Replace <sha> with the full commit SHA of gha-workflows main.
+
+name: Check
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  pr-checks:
+    uses: duynhlab/gha-workflows/.github/workflows/pr-checks.yml@<sha> # main
+    with:
+      slack_channel_id: "C0AD82A9A74"
+    secrets:
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  check:
+    uses: duynhlab/gha-workflows/.github/workflows/check.yml@<sha> # main
+    with:
+      language: node
+      # node-version: '26'      # default
+      lint: true
+      # command-test: 'npm test'  # optional; empty skips it
+
+  security:
+    uses: duynhlab/gha-workflows/.github/workflows/security.yml@<sha> # main
+    with:
+      language: node
+    permissions:
+      contents: read
+      security-events: write
+
+  gitleaks:
+    uses: duynhlab/gha-workflows/.github/workflows/gitleaks.yml@<sha> # main
+    permissions:
+      contents: read
+      security-events: write
+
+  sonar:
+    needs: [check, gitleaks]
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@<sha> # main
+    with:
+      project-key: my-org_my-spa
+      organization: my-org
+      # No Go coverage artifact to download.
+      artifact-name: ''
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  notify:
+    needs: [pr-checks, check, security, gitleaks, sonar]
+    if: always() && github.actor != 'dependabot[bot]'
+    uses: duynhlab/gha-workflows/.github/workflows/status.yml@<sha> # main
+    with:
+      slack_channel_id: "C0AD82A9A74"
+      slack_thread_ts: ${{ needs.pr-checks.outputs.slack_thread_ts }}
+    secrets:
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

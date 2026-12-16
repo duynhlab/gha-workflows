@@ -1,0 +1,82 @@
+# Copy to a Node SPA repo as .github/workflows/build.yml
+#
+# build.yml is language-agnostic: it builds the repository's Dockerfile, so
+# the Node stack lives there. Tags, scans and signing are the same as for a Go
+# service; there is no binary release.
+
+name: Build
+
+on:
+  push:
+    branches: [dev, main]
+    tags: ['v*']
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  check:
+    uses: duynhlab/gha-workflows/.github/workflows/check.yml@<sha> # main
+    with:
+      language: node
+
+  security:
+    uses: duynhlab/gha-workflows/.github/workflows/security.yml@<sha> # main
+    with:
+      language: node
+    permissions:
+      contents: read
+      security-events: write
+
+  gitleaks:
+    uses: duynhlab/gha-workflows/.github/workflows/gitleaks.yml@<sha> # main
+    permissions:
+      contents: read
+      security-events: write
+
+  sonar:
+    needs: [check, gitleaks]
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@<sha> # main
+    with:
+      project-key: my-org_my-spa
+      organization: my-org
+      artifact-name: ''
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  build:
+    needs: [check, gitleaks]
+    uses: duynhlab/gha-workflows/.github/workflows/build.yml@<sha> # main
+    with:
+      image-name: my-spa
+      push: true
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+
+  docker-sign:
+    needs: [build]
+    uses: duynhlab/gha-workflows/.github/workflows/docker-sign.yml@<sha> # main
+    with:
+      tags: ${{ needs.build.outputs.tags }}
+      digest: ${{ needs.build.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+  notify:
+    needs: [check, security, gitleaks, sonar, build, docker-sign]
+    if: always()
+    uses: duynhlab/gha-workflows/.github/workflows/status.yml@<sha> # main
+    with:
+      slack_channel_id: "C0AD82A9A74"
+    secrets:
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

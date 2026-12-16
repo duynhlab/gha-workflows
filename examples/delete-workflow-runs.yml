@@ -27,7 +27,7 @@ permissions: {}
 
 jobs:
   delete-runs:
-    uses: duynhlab/gha-workflows/.github/workflows/delete-workflow-runs.yml@main
+    uses: duynhlab/gha-workflows/.github/workflows/delete-workflow-runs.yml@<sha> # main
     with:
       retain_days: ${{ inputs.retain_days }}
       dry_run: ${{ inputs.dry_run }}

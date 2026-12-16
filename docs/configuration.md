@@ -1,7 +1,7 @@
 # Configuration
 
-Repository setup required before calling these workflows: secrets, Slack channels, and
-CODEOWNERS.
+Repository setup required before calling these workflows: secrets, security prerequisites,
+Slack channels, and CODEOWNERS.
 
 ## Required secrets
 
@@ -10,27 +10,44 @@ Set these in the calling repository: **Settings → Secrets and variables → Ac
 | Secret | Used by | Required | Description |
 |--------|---------|----------|-------------|
 | `SLACK_BOT_TOKEN` | `pr-checks.yml`, `status.yml` | **Yes** | Slack bot token for notifications |
-| `SONAR_TOKEN` | `sonarqube.yml` | **Yes** | SonarCloud authentication token |
+| `SONAR_TOKEN` | `sonarqube.yml` | **Yes** | SonarQube Cloud (or Server) token, from the organization's region |
 | `GSHEET_CLIENT_EMAIL` | `status.yml`, `trivy-scan.yml` | No | Google service account email (Sheets reporting) |
 | `GSHEET_PRIVATE_KEY` | `status.yml`, `trivy-scan.yml` | No | Google service account private key (Sheets reporting) |
 
-Workflows that need **no secrets at all**: `go-security.yml`, `codeql.yml`, `govulncheck.yml`,
+Workflows that need **no secrets at all**: `check.yml`, `security.yml`, `govulncheck.yml`,
 `dependency-review.yml`, `gitleaks.yml`, `tf-lint.yml`. Do not pass `secrets: inherit` to them —
 grant permissions instead.
 
-`goreleaser.yml` and `docker-sign.yml` use the automatic `GITHUB_TOKEN` and OIDC; they need
-`contents: write` / `packages: write` and `id-token: write` from the caller rather than a secret.
+`build.yml`, `goreleaser.yml` and `docker-sign.yml` use the automatic `GITHUB_TOKEN` and OIDC;
+they need `packages: write` / `contents: write` and `id-token: write` from the caller rather
+than a secret.
+
+`sonarqube.yml` talks to SonarQube Cloud in the `us` region by default (`sonarqube.us`). An
+organization in another region sets `region: eu` (`sonarcloud.io`) or `region: au`, and a
+self-hosted SonarQube Server sets `host-url` instead. `SONAR_TOKEN` must come from the same
+region or server.
 
 ## Security prerequisites
 
-For the security workflows, the calling repository also needs:
+For `security.yml`, the calling repository also needs:
 
-- Dependency Graph enabled.
+- **Dependency graph enabled** — Dependency Review fails without it. Turning on Dependabot
+  alerts enables it:
+
+  ```bash
+  gh api -X PUT repos/OWNER/REPO/vulnerability-alerts
+  ```
+
 - GitHub Code Security / Advanced Security, if the repository is private.
-- CodeQL **Advanced Setup** — switch off Default Setup to avoid duplicate scans.
 - Permission to use reusable workflows from this repository (org setting: Actions → Policies).
 
-Full details and the branch ruleset configuration: [go-security.md](go-security.md).
+No CodeQL setup is needed: SAST is SonarQube's job. Full details and the branch ruleset:
+[security.md](security.md#required-github-settings).
+
+## Node repositories
+
+`check.yml` with `language: node` runs `npm ci` with the npm cache, so the repository needs a
+committed `package-lock.json`, and `build` and `lint` scripts in `package.json`.
 
 ## Slack channels
 

@@ -9,8 +9,9 @@ repository secret, named `SLACK_BOT_TOKEN`. See [configuration.md](configuration
 
 ## "Branch validation failed"
 
-`pr-checks.yml` enforces gitflow-style prefixes. Use `hotfix/critical-bug`, `release/v1.2.3`,
-`fix/something` — not a bare `fix-something`.
+`pr-checks.yml` enforces gitflow-style prefixes on PRs into `dev` or `main`. Use
+`hotfix/critical-bug`, `release/v1.2.3`, `fix/something` — not a bare `fix-something`. A
+`dev → main` promotion PR is exempt from the branch-name rule.
 
 ## "CODEOWNERS not found" or Slack shows no owners
 
@@ -34,9 +35,9 @@ with:
   tflint_config_path: 'terraform/.tflint.hcl'
 ```
 
-## "SonarCloud Quality Gate failed"
+## "SonarQube Quality Gate failed"
 
-Fix what SonarCloud reports, or temporarily stop the gate from failing the job:
+Fix what SonarQube reports, or temporarily stop the gate from failing the job:
 
 ```yaml
 with:
@@ -76,6 +77,13 @@ with:
   scan-before-push: false
 ```
 
+## The image was pushed but the Build job failed and nothing was signed
+
+`build.yml` scans the arm64 leg of the pushed index by digest after the push (the pre-push
+scan covers only the runner's amd64). A finding at `scan-block-severity` there fails the job,
+so `docker-sign` is skipped and the image stays unsigned. Fix or suppress it exactly as for
+the pre-push scan above — `scan-trivyignores` applies to both scans.
+
 ## Govulncheck fails every PR
 
 Expected on a repository that has never been scanned. Baseline it first:
@@ -87,7 +95,7 @@ with:
 
 Fix the reachable findings, then set it back to `true`. Note that govulncheck has no stable
 per-finding ignore mechanism, so `enforce: false` is the only escape hatch — give it an expiry
-date and a ticket. See [go-security.md](go-security.md#exception-process).
+date and a ticket. See [security.md](security.md#exception-process).
 
 ## Govulncheck fails even with `enforce: false`
 
@@ -96,18 +104,42 @@ and respects `enforce`; any other non-zero exit means govulncheck could not comp
 build failure in the scanned module), and that always fails the job — a scan that did not run is
 not a clean scan. Check the job log for the compile error.
 
+## Govulncheck reports a standard-library vulnerability
+
+A finding in a standard-library package (`net/http`, `crypto/tls`, …) means the Go version in
+`go.mod` is affected; there is no module to bump. Raise the Go version in **both** places:
+
+1. The `go` directive (and `toolchain`, if present) in `go.mod` — govulncheck and the tests
+   use it.
+2. The builder image in the `Dockerfile` (`FROM golang:<version>…`) — the shipped binary is
+   compiled with it. Bumping only `go.mod` turns the check green and still ships the
+   vulnerable runtime.
+
 ## Security Gate fails but every scanner looks green
 
 The gate also rejects `cancelled` results, and it requires `dependency-review` to have actually
 run on a pull request. If `dependency-review` shows as `skipped` on a PR, the usual cause is a
-missing prerequisite — Dependency Graph disabled, or GitHub Code Security not enabled on a
-private repository. See [configuration.md](configuration.md#security-prerequisites).
+missing prerequisite. An unknown `language` value fails the gate as well. See
+[security.md](security.md#security-gate).
 
-## CodeQL job is green but alerts still exist
+## Dependency Review: "Dependency review is not supported on this repository"
 
-That is expected. A green CodeQL job means the analysis ran, not that the repository is clean.
-Alert severity is enforced by a **Code Scanning merge protection** rule in the branch ruleset,
-not by the job status. See [go-security.md](go-security.md#branch-ruleset-for-main).
+The repository's dependency graph is off. Enable it (this also turns on Dependabot alerts):
+
+```bash
+gh api -X PUT repos/OWNER/REPO/vulnerability-alerts
+```
+
+A private repository also needs GitHub Code Security / Advanced Security. See
+[configuration.md](configuration.md#security-prerequisites).
+
+## Required check `check / Test` stays pending
+
+A check is named `<caller job id> / <job name>`. After a caller moves from `go-check.yml` (job
+`go-check`) to `check.yml` (job `check`), the run reports `check / Test`, but a ruleset that
+still requires `go-check / Test` waits for a check that never comes — and the reverse if the
+ruleset was updated before the caller. Make the ruleset's required check and the caller's job
+id agree: Settings → Rules → Rulesets → the branch ruleset → Require status checks.
 
 ## A downstream job was skipped for no obvious reason
 
@@ -120,10 +152,9 @@ explicit result check on the dependent job.
 
 - [GitHub Actions documentation](https://docs.github.com/en/actions)
 - [Reusing workflows](https://docs.github.com/en/actions/using-workflows/reusing-workflows)
-- [CodeQL code scanning](https://docs.github.com/en/code-security/code-scanning)
 - [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
 - [TFLint](https://github.com/terraform-linters/tflint)
-- [SonarCloud](https://docs.sonarsource.com/sonarcloud/)
+- [SonarQube Cloud](https://docs.sonarsource.com/sonarcloud/)
 - [Cosign](https://docs.sigstore.dev/cosign/overview/)
 - [Trivy](https://trivy.dev/latest/docs/)
 - [Slack API](https://api.slack.com/)

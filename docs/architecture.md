@@ -5,186 +5,183 @@ repository-level pipeline diagrams — per-example diagrams live in
 [../examples/README.md](../examples/README.md).
 
 - Workflow inputs and outputs — [workflows.md](workflows.md)
-- Security policy and rollout — [go-security.md](go-security.md)
+- Security policy and rollout — [security.md](security.md)
+
+## One pipeline for every language
+
+Three workflows take a `language` input or need none, so a Go service and a Node SPA run the
+same pipeline and report the same check names:
+
+| Stage | Workflow | Go | Node |
+|-------|----------|----|------|
+| Test and lint | `check.yml` | `go test`, golangci-lint, integration tests | `npm ci`, `npm run build`, `npm run lint` |
+| Dependency security | `security.yml` | Govulncheck + Dependency Review | Dependency Review |
+| Image | `build.yml` | The repository's Dockerfile | The repository's Dockerfile |
+
+The rest — `gitleaks.yml`, `sonarqube.yml`, `trivy-scan.yml`, `docker-sign.yml`,
+`status.yml` — is language-independent. `goreleaser.yml` is Go only.
 
 ## Builder interface
 
-`docker-build-go.yml` is the Go-specific builder with integrated Trivy scanning. Other stacks
-(`docker-build-node.yml`, and any future `docker-build-python.yml`) implement the **same output
-interface** — `tags` + `digest` + `scan-status` — so they share the downstream sign and report
-workflows.
+`build.yml` builds whatever the Dockerfile describes and exposes `tags`, `digest` and
+`scan-status`; the sign and report workflows consume those outputs only.
 
 ```mermaid
 flowchart TD
-    subgraph builders ["Stack-specific builders (scan-before-push)"]
-        GO["docker-build-go.yml<br/>(--load → Trivy → push)"]
-        NODE["docker-build-node.yml<br/>(--load → Trivy → push)"]
-        PYTHON["docker-build-python.yml (future)"]
+    subgraph build ["build.yml"]
+        LOAD["Build runner platform<br/>(--load)"]
+        SCAN["Trivy pre-push scan"]
+        PUSH["Build all platforms<br/>push index"]
+        ARM["Trivy arm64 scan<br/>by digest"]
+        LOAD --> SCAN
+        SCAN -->|"no block-severity finding"| PUSH
+        PUSH --> ARM
     end
-    subgraph shared ["Shared downstream"]
-        SIGN["docker-sign.yml"]
-        TRIVY_RPT["trivy-scan.yml<br/>(SARIF reporting, optional)"]
-    end
-    GO -->|"outputs: tags, digest, scan-status"| SIGN
-    NODE -->|"outputs: tags, digest, scan-status"| SIGN
-    PYTHON -->|"outputs: tags, digest, scan-status"| SIGN
-    GO -.->|"optional"| TRIVY_RPT
-    NODE -.->|"optional"| TRIVY_RPT
+    SCAN -.->|"blocked"| STOP["Image not pushed"]
+    ARM -.->|"finding: job fails"| NOSIGN["Image not signed"]
+    ARM -->|"outputs: tags, digest"| SIGN["docker-sign.yml"]
+    PUSH -.->|"optional, scan-status == pass"| TRIVY_RPT["trivy-scan.yml<br/>(SARIF report)"]
 ```
 
-Both builders emit **immutable tags only**: no `:latest`, no branch tags. See
-[workflows.md — Container images](workflows.md#container-images).
+Tags are immutable: `sha-<short>` on branches, `X.Y.Z` and `X.Y` on `v*` tags, no `latest`,
+no branch-name tag. See [workflows.md — build.yml](workflows.md#buildyml).
 
 ## Overall CI flow
 
-Canonical high-level flow with scan-before-push.
-
 ```mermaid
 flowchart TD
-    subgraph prPush ["PR / Push (excluding tags)"]
-        PRCHECKS["pr-checks.yml"]
-        GOCHECK["go-check.yml"]
+    subgraph pr ["Pull request and push"]
+        PRCHECKS["pr-checks.yml<br/>(PR only)"]
+        CHECK["check.yml"]
+        SEC["security.yml"]
         GITLEAKS["gitleaks.yml"]
-        SEC["go-security.yml<br/>(CodeQL + Govulncheck + Dep Review)"]
         SONAR["sonarqube.yml"]
     end
 
-    subgraph buildOnly ["Push to main/dev only"]
-        BUILD["docker-build-go.yml<br/>(--load → Trivy → push)"]
-        SIGN["docker-sign.yml"]
+    subgraph push ["Push and v* tag only"]
+        BUILD["build.yml"]
         TRIVY_RPT["trivy-scan.yml<br/>(optional report)"]
+        SIGN["docker-sign.yml"]
+        RELEASE["goreleaser.yml<br/>(Go, v* tags)"]
     end
 
     NOTIFY["status.yml"]
 
-    GOCHECK --> SONAR
+    CHECK --> SONAR
     GITLEAKS --> SONAR
+    CHECK --> BUILD
     SONAR --> BUILD
-    SEC --> BUILD
     BUILD --> SIGN
     BUILD -.-> TRIVY_RPT
+    CHECK --> RELEASE
+    SONAR --> RELEASE
 
     PRCHECKS --> NOTIFY
-    GOCHECK --> NOTIFY
-    GITLEAKS --> NOTIFY
+    CHECK --> NOTIFY
     SEC --> NOTIFY
+    GITLEAKS --> NOTIFY
     SONAR --> NOTIFY
     BUILD --> NOTIFY
     SIGN --> NOTIFY
     TRIVY_RPT --> NOTIFY
+    RELEASE --> NOTIFY
 ```
 
-> `go-security.yml` runs **in parallel** with `go-check` / `gitleaks` / `sonarqube` — it is not
-> chained behind Sonar, which would add its full duration to the PR critical path. But
-> `docker-build` waits for it, so a blocking Govulncheck finding prevents the image from ever
-> being pushed.
+> `security.yml` runs **in parallel** with `check`, `gitleaks` and `sonarqube` — it is not
+> chained behind Sonar, which would add its full duration to the critical path. `build` waits
+> for it, so a blocking Govulncheck finding prevents the image from ever being pushed.
 
 ## Pull request
 
-Code quality, secret scanning and security scanning run in parallel. Docker jobs are skipped.
+Tests, secret scanning, dependency scanning and SonarQube run; nothing is pushed.
 
 ```mermaid
 flowchart TD
-    subgraph pr_flow ["PR Flow"]
-        PR["pr-checks.yml"]
-        GOCHECK["go-check.yml"]
-        GITLEAKS["gitleaks.yml"]
-        SONAR["sonarqube.yml"]
-        NOTIFY["status.yml"]
+    PR["pr-checks.yml"]
+    CHECK["check.yml<br/>Test · Lint · Integration Test"]
+    GITLEAKS["gitleaks.yml<br/>diff of the PR"]
+    SONAR["sonarqube.yml<br/>SAST + coverage"]
 
-        subgraph sec ["go-security.yml"]
-            CQGO["codeql-go"]
-            CQACT["codeql-actions<br/>(optional)"]
-            GOVULN["govulncheck"]
-            DEPREV["dependency-review"]
-            GATE["Security Gate"]
-
-            CQGO --> GATE
-            CQACT --> GATE
-            GOVULN --> GATE
-            DEPREV --> GATE
-        end
-
-        GOCHECK --> SONAR
-        GITLEAKS --> SONAR
-        PR --> NOTIFY
-        GOCHECK --> NOTIFY
-        GITLEAKS --> NOTIFY
-        SONAR --> NOTIFY
-        GATE --> NOTIFY
-        GATE --> MERGE["Merge<br/>(ruleset: required checks<br/>+ Code Scanning merge protection)"]
+    subgraph sec ["security.yml"]
+        GOVULN["govulncheck<br/>(Go)"]
+        DEPREV["dependency-review"]
+        GATE["Security Gate"]
+        GOVULN --> GATE
+        DEPREV --> GATE
     end
 
-    style GATE fill:#3b82f6,color:#fff
+    CHECK --> SONAR
+    GITLEAKS --> SONAR
+
+    CHECK -->|"check / Test"| MERGE["Merge<br/>(ruleset: required checks)"]
+    GATE -.->|"security / Security Gate<br/>(recommended)"| MERGE
+
+    PR --> NOTIFY["status.yml"]
+    CHECK --> NOTIFY
+    GITLEAKS --> NOTIFY
+    SONAR --> NOTIFY
+    GATE --> NOTIFY
 ```
 
-Required status checks to configure on `main`: `go-check / Test`, `gitleaks / Gitleaks Scan`,
-`go-security / Security Gate`, the SonarCloud Quality Gate, plus a Code Scanning merge
-protection rule for CodeQL alerts. Do **not** require `notify`.
+The fleet ruleset requires `check / Test`; `security / Security Gate`,
+`gitleaks / Gitleaks Scan` and the SonarQube Quality Gate can be required per repository.
+Do **not** require `notify`. Ruleset details: [security.md](security.md#branch-ruleset).
 
-## Push to main
+## Push and release tag
 
-Full pipeline: build with integrated scan, then sign. If the pre-push scan fails the image is
-never pushed and signing is skipped automatically.
+Full pipeline: check and scan, build with the integrated image scan, sign, and on a `v*` tag
+also release the Go binaries. If a scan fails the image is not pushed (amd64 pre-push scan)
+or not signed (arm64 scan after the push).
 
 ```mermaid
 flowchart TD
-    subgraph main_flow ["Main Flow"]
-        GOCHECK2["go-check.yml"]
-        GITLEAKS2["gitleaks.yml"]
-        SONAR2["sonarqube.yml"]
+    CHECK["check.yml"]
+    SEC["security.yml<br/>(Dependency Review skipped)"]
+    GITLEAKS["gitleaks.yml<br/>history of the pushed commit"]
+    SONAR["sonarqube.yml"]
 
-        BUILD["docker-build-go.yml<br/>(--load → Trivy → push)"]
-        SIGN["docker-sign.yml"]
-        TRIVY_RPT["trivy-scan.yml<br/>(SARIF report, optional)"]
+    BUILD["build.yml<br/>sha-&lt;short&gt; or X.Y.Z + X.Y"]
+    SIGN["docker-sign.yml"]
+    TRIVY_RPT["trivy-scan.yml<br/>(SARIF report, optional)"]
+    RELEASE["goreleaser.yml<br/>(v* tags, Go)"]
+    FAIL["Image not pushed / not signed"]
 
-        DBINIT["docker-build-go.yml (migration)<br/>(--load → Trivy → push)"]
+    CHECK --> SONAR
+    GITLEAKS --> SONAR
+    CHECK --> BUILD
+    SONAR --> BUILD
+    BUILD -->|"scans pass"| SIGN
+    BUILD -.->|"optional"| TRIVY_RPT
+    BUILD -.->|"scan fails"| FAIL
+    SEC -.->|"Security Gate fails"| FAIL
+    CHECK --> RELEASE
+    SONAR --> RELEASE
 
-        NOTIFY2["status.yml"]
-
-        SEC2["go-security.yml<br/>(Dependency Review self-skips on push)"]
-
-        GOCHECK2 --> SONAR2
-        GITLEAKS2 --> SONAR2
-        SONAR2 --> BUILD
-        SEC2 --> BUILD
-        SONAR2 --> DBINIT
-        SEC2 --> DBINIT
-        BUILD -->|"scan pass → pushed"| SIGN
-        BUILD -.->|"scan fail"| BUILD_FAIL["Image NOT pushed"]
-        SEC2 -.->|"Security Gate fail"| BUILD_FAIL
-        BUILD -.->|"optional"| TRIVY_RPT
-
-        BUILD --> NOTIFY2
-        SIGN --> NOTIFY2
-        TRIVY_RPT --> NOTIFY2
-        GITLEAKS2 --> NOTIFY2
-        SEC2 --> NOTIFY2
-        DBINIT --> NOTIFY2
-    end
-
-    style BUILD fill:#3b82f6,color:#fff
-    style BUILD_FAIL fill:#ef4444,color:#fff
+    BUILD --> NOTIFY["status.yml"]
+    SIGN --> NOTIFY
+    TRIVY_RPT --> NOTIFY
+    RELEASE --> NOTIFY
 ```
 
-> Because `docker-build` waits for `go-security`, a Govulncheck gate failure means no new image
-> reaches GHCR — so Flux never sees a deployable tag. This is a source and dependency gate; the
-> final-image Trivy gate, SBOM and Cosign remain a separate supply-chain layer.
+> `build` waits for `check` and `sonar`, not for `security`. A Govulncheck failure turns the
+> run red and `notify` reports it, but an image built from tested code is still pushed: a new
+> advisory should not hold back a build, and the pull request already ran the same gate. The
+> image Trivy gate, SBOM and Cosign are a separate supply-chain layer.
 
 ## Scheduled security scan
 
-Weekly source and dependency re-scan, decoupled from the build so it can never push an image or
-trigger a deployment.
+Weekly dependency re-scan, decoupled from the build so it can never push an image or trigger
+a deployment.
 
 ```mermaid
 flowchart LR
-    CRON["schedule: '17 2 * * 1'<br/>+ workflow_dispatch"] --> SEC3["go-security.yml"]
-    SEC3 --> CQ3["CodeQL (go)"]
-    SEC3 --> GV3["Govulncheck"]
+    CRON["schedule: '17 2 * * 1'<br/>+ workflow_dispatch"] --> SEC3["security.yml"]
+    SEC3 --> GV3["Govulncheck<br/>(Go)"]
     SEC3 -.->|"skipped: not a PR"| DR3["Dependency Review"]
-    CQ3 --> TAB["GitHub Security tab"]
-    GV3 --> TAB
+    GV3 --> TAB["GitHub Security tab"]
+    GV3 --> GATE3["Security Gate"]
+    DR3 -.-> GATE3
 ```
 
 Use a weekly cron with a staggered minute (17 / 29 / 41) across repository groups — a daily
-`0 2 * * *` across dozens of services creates a thundering herd on the runners.
+`0 2 * * *` across dozens of repositories creates a thundering herd on the runners.
