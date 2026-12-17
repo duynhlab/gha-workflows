@@ -44,7 +44,9 @@ flowchart TD
 ```
 
 Tags are immutable: `sha-<short>` on branches, `X.Y.Z` and `X.Y` on `v*` tags, no `latest`,
-no branch-name tag. See [workflows.md — build.yml](workflows.md#buildyml).
+no branch-name tag. Each source tree is built once (`tree-<hash>`); a `v*` tag adds its
+version to that existing digest instead of building again. See
+[workflows.md — build.yml](workflows.md#build-once-per-source-tree).
 
 ## Overall CI flow
 

@@ -549,6 +549,27 @@ jobs:
 4. **`push: false`** builds every platform with no scan and no push — Dockerfile
    verification on a pull request.
 
+### Build once per source tree
+
+Before any build, the job computes the commit's tree hash (`git rev-parse HEAD^{tree}`,
+the hash of the full content) and looks for the image tag `tree-<hash>`:
+
+| Event | `tree-<hash>` exists | `tree-<hash>` missing |
+|-------|----------------------|-----------------------|
+| Push to a branch | **reuse**: adds `sha-<short>` to that digest; nothing is built or scanned | **build**: steps 1–3 above; the image gets `sha-<short>` and `tree-<hash>` |
+| `v*` tag | **promote**: rescans that digest (amd64, and arm64 when in `platforms`) at `scan-block-severity`, then adds `X.Y.Z` and `X.Y` | **fails** after waiting up to 15 minutes; a tag never builds |
+
+So a release is the image that was built and tested, not a second build of the same
+code: two builds of one commit give two digests (layer timestamps, `apk upgrade`,
+floating base tags). A merge-commit promotion from `dev` to `main` has a new SHA but
+the same tree, so its push reuses the `dev` image. A hotfix has a new tree and is
+built on its `main` push; tag it after that build finishes, or the tag waits for it.
+
+The new tags are added with `docker buildx imagetools create` from one source, which
+copies the index as-is; the step then checks that every tag resolves to the same
+digest. The release rescan runs before any tag is added, so a CVE published since the
+build fails the release without moving `X.Y.Z` — fix it with a new commit.
+
 QEMU is set up whenever `platforms` is not just `linux/amd64`. Cross-compile in the
 Dockerfile, or the arm64 leg runs the whole builder stage under QEMU: `FROM
 --platform=$BUILDPLATFORM …`, `ARG TARGETOS TARGETARCH`, then `GOARCH=${TARGETARCH} go
@@ -560,8 +581,8 @@ build`. With it the arm64 leg costs under a minute; without it, minutes to tens 
 
 | Event | Tags |
 |-------|------|
-| Push to a branch | `sha-<short>` |
-| `v*` tag (e.g. `v1.4.2`) | `1.4.2` and `1.4` — `sha-<short>` is **not** re-pushed, so it keeps the digest (and signature) of the branch build |
+| Push to a branch | `sha-<short>`, plus `tree-<hash>` when the push builds |
+| `v*` tag (e.g. `v1.4.2`) | `1.4.2` and `1.4`, added to the digest of `tree-<hash>` — no build, so the release digest is the branch build's digest |
 | Pull request (`push: false`) | `pr-<n>` (local only, nothing is pushed) |
 
 Lines in the `tags` input are added to these. The immutable tagging pairs with
@@ -595,7 +616,7 @@ scanned and signed.
 | Output | Description |
 |--------|-------------|
 | `tags` | Generated image tags (newline-separated) |
-| `digest` | Digest of the pushed index (`sha256:...`). Set by the scan-before-push path; empty when nothing was pushed |
+| `digest` | Digest of the image index (`sha256:...`): the one pushed, or the reused/promoted one. Empty only when `push: false` |
 | `scan-status` | Pre-push scan result: `pass`, `fail`, or `skipped` |
 
 ### Permissions and secrets
