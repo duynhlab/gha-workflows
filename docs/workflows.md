@@ -66,9 +66,24 @@ Node, reports the same names, so one ruleset fits all of them:
 
 **Purpose:** Pull request validation and notifications
 **Trigger:** PR events only
-**Features:** Branch validation (gitflow prefixes on PRs into `main` or `dev`; a `dev → main` promotion PR skips the branch-name rule), CODEOWNERS tagging, Slack event notifications
+**Features:** Branch validation (gitflow prefixes; with a `dev` branch, `main` takes only promotions and hotfixes and a promotion waits for the hotfix back-merge — see [Branch rules](#branch-rules)), CODEOWNERS tagging, Slack event notifications
 
 > Requires a valid CODEOWNERS file in the caller repo for owner mentions in Slack. See [configuration.md#codeowners](configuration.md#codeowners) for format and placement.
+
+### Branch rules
+
+`validate-pr` checks the source branch of a PR into `main` or `dev`. The rules depend
+on whether the repository has a `dev` branch (the dev/main model):
+
+| Repository | PR | Rule |
+|------------|----|------|
+| Has `dev` | into `main` | Only `dev`, `uat` (promotion) or `hotfix/*`. A promotion fails while `main` holds a non-merge commit that `dev` lacks — a hotfix not merged back |
+| Has `dev` | `main` into `dev` | Allowed: the back-merge after a hotfix |
+| Any | `dev` into `main`, or any other PR | Source branch must use a gitflow prefix (`feat/`, `fix/`, `chore/`, `hotfix/`, …) |
+
+The back-merge check compares `dev...main` with the API and counts commits with one
+parent, so the merge commits of earlier promotions are ignored. The job needs
+`contents: read`.
 
 ### Inputs
 

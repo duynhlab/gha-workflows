@@ -26,20 +26,59 @@ jobs:
   validate-pr:
     if: ${{ github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'dev') }}
     runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
     steps:
     - name: Validate Source Branch
       env:
         HEAD_REF: ${{ github.head_ref }}
         BASE_REF: ${{ github.base_ref }}
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      # HEAD_REF is passed via env (not interpolated into the script) to avoid
+      # shell injection from an attacker-controlled branch name.
       run: |
-        # A dev -> main PR is the release promotion of the dev/main model.
+        # A repository with a dev branch follows the dev/main model (ADR-091):
+        # main takes only promotions (dev, uat) and hotfixes; dev takes the
+        # back-merge from main. Without dev, the trunk-based rules below apply.
+        HAS_DEV=false
+        if gh api "repos/${REPO}/branches/dev" --silent 2>/dev/null; then HAS_DEV=true; fi
+
+        if [ "$HAS_DEV" = "true" ] && [ "$BASE_REF" = "main" ]; then
+          case "$HEAD_REF" in
+            dev|uat)
+              # A hotfix on main that dev lacks would be undone by this promotion's
+              # successor or lost from dev; it must be merged back first.
+              MISSING=$(gh api "repos/${REPO}/compare/dev...main" \
+                --jq '[.commits[] | select((.parents | length) == 1)] | length')
+              if [ "$MISSING" -gt 0 ]; then
+                echo "::error::main has ${MISSING} commit(s) that dev does not. Merge main into dev (back-merge PR) before promoting."
+                gh api "repos/${REPO}/compare/dev...main" \
+                  --jq '.commits[] | select((.parents | length) == 1) | "  \(.sha[0:7]) \(.commit.message | split("\n")[0])"'
+                exit 1
+              fi
+              echo "Promotion PR: $HEAD_REF -> main"
+              exit 0 ;;
+            hotfix/*)
+              echo "Hotfix PR: $HEAD_REF -> main"
+              exit 0 ;;
+            *)
+              echo "::error::main takes only dev, uat or hotfix/* in the dev/main model; open '$HEAD_REF' against dev."
+              exit 1 ;;
+          esac
+        fi
+
+        if [ "$HAS_DEV" = "true" ] && [ "$BASE_REF" = "dev" ] && [ "$HEAD_REF" = "main" ]; then
+          echo "Back-merge PR: main -> dev"
+          exit 0
+        fi
+
+        # A dev -> main PR without the model is still a promotion.
         if [ "$BASE_REF" = "main" ] && [ "$HEAD_REF" = "dev" ]; then
           echo "Promotion PR: dev -> main"
           exit 0
         fi
         # Allow standard gitflow/trunk-based prefixes.
-        # HEAD_REF is passed via env (not interpolated into the script) to avoid
-        # shell injection from an attacker-controlled branch name.
         if [[ ! "$HEAD_REF" =~ ^(feature|feat|fix|bugfix|hotfix|release|chore|docs|refactor|test|perf|dependabot|ci|renovate|build)\/ ]]; then
           echo "Error: Source branch '$HEAD_REF' does not match allowed patterns (feat/*, fix/*, test/*, chore/*, etc.)"
           echo "Create a new branch with a valid prefix and open a new PR."
