@@ -114,7 +114,7 @@ jobs:
 
     outputs:
       tags: ${{ steps.meta.outputs.tags }}
-      digest: ${{ steps.push.outputs.digest }}
+      digest: ${{ steps.push.outputs.digest || steps.build-no-scan.outputs.digest || steps.tree.outputs.digest }}
       scan-status: ${{ steps.scan-result.outputs.status }}
 
     steps:
@@ -136,6 +136,46 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ── ADR-092: build once per source tree, release by tagging ──
+      # A tree that already has an image is never built again: a branch push
+      # only adds sha-<short>, and a v* tag only adds X.Y.Z/X.Y to that digest.
+      # A tag whose tree has no image fails instead of building.
+      - name: Resolve source tree
+        id: tree
+        if: inputs.push
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          TREE=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=${TREE}" >> "$GITHUB_OUTPUT"
+          # Prints the digest of tree-<hash>, or nothing when the tag does not exist.
+          lookup() {
+            docker buildx imagetools inspect "${IMAGE}:tree-${TREE}" --format '{{json .Manifest}}' 2>/dev/null \
+              | jq -r '.digest // empty'
+          }
+          DIGEST=$(lookup)
+          if [ "${IS_TAG}" = "true" ]; then
+            # The main push that builds a hotfix tree may still be running.
+            for _ in $(seq 1 60); do
+              [ -n "${DIGEST}" ] && break
+              sleep 15
+              DIGEST=$(lookup)
+            done
+            if [ -z "${DIGEST}" ]; then
+              echo "::error::No image for tree ${TREE} (${IMAGE}:tree-${TREE}). A release only tags an image already built and tested from the same content (ADR-092); push this content to a branch first."
+              exit 1
+            fi
+            MODE=promote
+          elif [ -n "${DIGEST}" ]; then
+            MODE=reuse
+          else
+            MODE=build
+          fi
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Tree ${TREE}: mode=${MODE} ${DIGEST}"
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -152,12 +192,13 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             # A tag build would re-push sha-<short> with a new digest; skip it there.
             type=sha,prefix=sha-,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
+            type=raw,value=tree-${{ steps.tree.outputs.tree }},enable=${{ steps.tree.outputs.mode == 'build' }}
             ${{ inputs.tags }}
 
       # ── Build locally for scanning (--load, single platform) ──
       - name: Build image (local)
         id: build-local
-        if: inputs.push && inputs.scan-before-push
+        if: inputs.push && inputs.scan-before-push && steps.tree.outputs.mode == 'build'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ inputs.context }}
@@ -175,7 +216,7 @@ jobs:
       # ── Trivy scan (local image, before push) → JSON for parsing ──
       - name: Trivy pre-push scan
         id: trivy
-        if: inputs.push && inputs.scan-before-push
+        if: inputs.push && inputs.scan-before-push && steps.tree.outputs.mode == 'build'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
@@ -194,7 +235,8 @@ jobs:
         id: scan-result
         if: always()
         run: |
-          if [ "${{ inputs.scan-before-push }}" != "true" ] || [ "${{ inputs.push }}" != "true" ]; then
+          if [ "${{ inputs.scan-before-push }}" != "true" ] || [ "${{ inputs.push }}" != "true" ] \
+             || [ "${{ steps.tree.outputs.mode }}" != "build" ]; then
             echo "status=skipped" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -267,7 +309,7 @@ jobs:
       - name: Push image to registry
         id: push
         if: >-
-          inputs.push && (
+          inputs.push && steps.tree.outputs.mode == 'build' && (
             !inputs.scan-before-push ||
             steps.scan-result.outputs.status == 'pass'
           )
@@ -308,7 +350,7 @@ jobs:
       # ── Build without scan (when scan-before-push is false) ──
       - name: Build and push (no pre-scan)
         id: build-no-scan
-        if: inputs.push && !inputs.scan-before-push
+        if: inputs.push && !inputs.scan-before-push && steps.tree.outputs.mode == 'build'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ inputs.context }}
@@ -324,6 +366,59 @@ jobs:
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}/${{ inputs.image-name }}:cache-${{ github.ref_name }},mode=max
           provenance: true
           sbom: ${{ inputs.sbom }}
+
+      # ── Release: rescan the tested digest, then tag it (no build) ──
+      # Runs before any tag is added, so a CVE published since the build fails
+      # the release without moving X.Y.Z. The fix is a new commit, not a rebuild.
+      - name: Trivy scan release digest (amd64)
+        if: steps.tree.outputs.mode == 'promote'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}@${{ steps.tree.outputs.digest }}
+          format: table
+          severity: ${{ inputs.scan-block-severity }}
+          exit-code: '1'
+          ignore-unfixed: ${{ inputs.scan-ignore-unfixed }}
+          trivyignores: ${{ inputs.scan-trivyignores }}
+          scanners: 'vuln'
+
+      - name: Trivy scan release digest (arm64)
+        if: steps.tree.outputs.mode == 'promote' && contains(inputs.platforms, 'linux/arm64')
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}@${{ steps.tree.outputs.digest }}
+          format: table
+          severity: ${{ inputs.scan-block-severity }}
+          exit-code: '1'
+          ignore-unfixed: ${{ inputs.scan-ignore-unfixed }}
+          trivyignores: ${{ inputs.scan-trivyignores }}
+          scanners: 'vuln'
+
+      # One index source is copied as-is (carbon copy), so every new tag
+      # resolves to the same digest; the loop below proves it.
+      - name: Tag the existing image
+        if: steps.tree.outputs.mode == 'reuse' || steps.tree.outputs.mode == 'promote'
+        env:
+          SOURCE: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}@${{ steps.tree.outputs.digest }}
+          DIGEST: ${{ steps.tree.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+          while IFS= read -r t; do [ -n "$t" ] && args+=(--tag "$t"); done <<< "${TAGS}"
+          docker buildx imagetools create --prefer-index=false "${args[@]}" "${SOURCE}"
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            got=$(docker buildx imagetools inspect "$t" --format '{{json .Manifest}}' | jq -r .digest)
+            if [ "$got" != "${DIGEST}" ]; then
+              echo "::error::$t resolves to $got, expected ${DIGEST}"
+              exit 1
+            fi
+            echo "$t -> ${DIGEST}"
+          done <<< "${TAGS}"
 
       # ── Build only (push=false) ──
       # Verifies the Dockerfile for every requested platform; nothing is
@@ -350,7 +445,7 @@ jobs:
       - name: Generate build summary
         if: always()
         run: |
-          DIGEST="${{ steps.push.outputs.digest || steps.build-no-scan.outputs.digest || 'N/A (not pushed)' }}"
+          DIGEST="${{ steps.push.outputs.digest || steps.build-no-scan.outputs.digest || steps.tree.outputs.digest || 'N/A (not pushed)' }}"
           PUSHED="false"
           if [ -n "${{ steps.push.outputs.digest }}" ] || [ -n "${{ steps.build-no-scan.outputs.digest }}" ]; then
             PUSHED="true"
@@ -365,6 +460,7 @@ jobs:
           echo "| Digest | \`${DIGEST}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Pushed | ${PUSHED} |" >> $GITHUB_STEP_SUMMARY
           echo "| Pre-push Scan | **${{ steps.scan-result.outputs.status }}** |" >> $GITHUB_STEP_SUMMARY
+          echo "| Source tree | \`${{ steps.tree.outputs.tree || 'n/a' }}\` — **${{ steps.tree.outputs.mode || 'build only' }}** |" >> $GITHUB_STEP_SUMMARY
 
       # ── Fail job if a blocking-severity finding was present (status reflects the gate) ──
       - name: Fail on blocking vulnerabilities
