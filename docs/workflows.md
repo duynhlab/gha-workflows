@@ -209,6 +209,7 @@ the same everywhere: `check / Test` is the required check for Go and Node alike.
 | `language` | string | `"go"` | No | `go` or `node`. Any other value fails the `Test` job |
 | `node-version` | string | `"26"` | No | Node.js version (`language: node`) |
 | `command-test` | string | `""` | For Go | Test command. **Required for `go`**, and it must write `coverage.out`. For `node` it runs after `npm ci` and `npm run build`; empty skips it |
+| `coverage-lcov` | string | `"coverage/lcov.info"` | No | LCOV report the Node `command-test` writes (Vitest's path with the `lcov` reporter). Uploaded as artifact `coverage-report` when the file exists (Node only) |
 | `setup-go` | boolean | `true` | No | Install Go from `gomod-path` (Go only) |
 | `gomod-path` | string | `"go.mod"` | No | Path to `go.mod`; sets the Go version |
 | `cache-dependency-path` | string | `"go.sum"` | No | Passed to `setup-go`. A multi-module repository with no root `go.sum` passes `'**/go.sum'` |
@@ -233,7 +234,7 @@ go test -tags=integration -covermode=atomic -coverprofile=coverage-integration.o
 
 | Job | Runs when | Go | Node |
 |-----|-----------|----|------|
-| `Test` | Always | Runs `command-test`; uploads `coverage.out` as artifact `coverage-report` and writes a coverage job summary | `npm ci`, `npm run build`, then `command-test` if set. No coverage artifact |
+| `Test` | Always | Runs `command-test`; uploads `coverage.out` as artifact `coverage-report` and writes a coverage job summary | `npm ci`, `npm run build`, then `command-test` if set; uploads the `coverage-lcov` report as artifact `coverage-report` when it exists |
 | `Lint` | `lint: true` **and** event is `pull_request` | golangci-lint, plus the fleet policy pass when `policy-lint: true` | `npm ci && npm run lint` |
 | `Integration Test` | `integration: true`, Go only | Runs `integration-command`; uploads `coverage-integration-report`. Sets `TESTCONTAINERS_RYUK_DISABLED=true` — the Ryuk reaper intermittently hangs on GitHub runners, and the runner is ephemeral anyway | — |
 | `Test (stable)` | `test-stable: true`, Go only | `continue-on-error` — compatibility signal only. Pass `allowed-failed-jobs: 'check / Test (stable)'` to `status.yml` so it does not turn the Slack/Sheets status red | — |
@@ -833,7 +834,7 @@ jobs:
 ## sonarqube.yml
 
 **Purpose:** SonarQube Cloud (or self-hosted SonarQube Server) analysis — the SAST layer for every repository
-**Features:** Go coverage integration (unit + optional integration), Quality Gate check, configurable exclusions, region or server URL
+**Features:** Go coverage (unit + optional integration) and JavaScript/TypeScript LCOV coverage, Quality Gate check, configurable exclusions, region or server URL
 
 SonarQube analyzes the source in every language it supports, GitHub Actions YAML included,
 which is why [`security.yml`](#securityyml) runs no CodeQL.
@@ -850,15 +851,23 @@ which is why [`security.yml`](#securityyml) runs no CodeQL.
 | `exclusions` | string | `"**/vendor/**,**/node_modules/**,**/*_test.go,**/testdata/**"` | No | Patterns excluded from analysis entirely |
 | `coverage-exclusions` | string | *(see below)* | No | Paths excluded from the **coverage % only** — still analyzed for bugs and smells |
 | `coverage-path` | string | `"coverage.out"` | No | Path to Go coverage file |
-| `artifact-name` | string | `"coverage-report"` | No | Artifact holding the Go coverage report (uploaded by `check.yml`'s `Test` job). `""` skips the download — a Node SPA without tests |
+| `artifact-name` | string | `"coverage-report"` | No | Artifact holding the coverage report uploaded by `check.yml`'s `Test` job: `coverage.out` (Go) or `lcov.info` (Node). `""` skips the download — a repository without tests |
+| `lcov-path` | string | `"lcov.info"` | No | LCOV report (JavaScript/TypeScript) after the download |
 | `integration-coverage` | boolean | `false` | No | Merge `coverage-integration.out` from `check.yml`'s `Integration Test` job into the report |
 | `runs-on` | string | `"ubuntu-latest"` | No | Runner type |
 | `quality-gate-wait` | boolean | `true` | No | Wait for Quality Gate result |
 | `quality-gate-timeout` | number | `300` | No | Quality Gate polling timeout (seconds) |
 | `fail-on-quality-gate` | boolean | `true` | No | Fail the job if the Quality Gate fails |
 
-Coverage report paths (`sonar.go.coverage.reportPaths`) are passed only for coverage files
-that exist, so a caller with no Go coverage — `artifact-name: ''` — passes none.
+Coverage report paths (`sonar.go.coverage.reportPaths`, `sonar.javascript.lcov.reportPaths`)
+are passed only for report files that exist, so a caller with no coverage —
+`artifact-name: ''` — passes none.
+
+For Node, `check.yml` uploads the single LCOV file, and a single file uploads without its
+folders: the report lands as `lcov.info` at the root of the download, which is
+`lcov-path`'s default. Its `SF:` paths still resolve, because both jobs check out to the
+same workspace path. Add the test files to `exclusions`, or they count as uncovered
+source.
 
 Default `coverage-exclusions` — bootstrap, wiring, migrations and mocks, which drag the coverage number down without saying anything about test quality:
 
@@ -894,6 +903,25 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 ```
 
+**Node SPA with Vitest coverage** (`command-test` writes `coverage/lcov.info`):
+```yaml
+  check:
+    uses: duynhlab/gha-workflows/.github/workflows/check.yml@<sha> # main
+    with:
+      language: node
+      command-test: 'npm run test:coverage'
+
+  sonar:
+    needs: [check]
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@<sha> # main
+    with:
+      project-key: my-org_my-spa
+      organization: my-org
+      exclusions: '**/node_modules/**,**/dist/**,**/*.test.ts,**/*.test.tsx'
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+```
+
 **Node SPA without tests:**
 ```yaml
   sonar:
@@ -902,7 +930,7 @@ jobs:
     with:
       project-key: my-org_my-spa
       organization: my-org
-      artifact-name: ''   # no Go coverage to download
+      artifact-name: ''   # no coverage to download
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 ```

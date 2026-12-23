@@ -28,10 +28,15 @@ on:
         type: string
         default: 'coverage.out'
       artifact-name:
-        description: 'Name of the artifact containing the Go coverage report. Empty skips coverage (a Node SPA without tests).'
+        description: 'Name of the artifact containing the coverage report: coverage.out (Go) or lcov.info (Node, uploaded by check.yml). Empty skips coverage.'
         required: false
         type: string
         default: 'coverage-report'
+      lcov-path:
+        description: 'Path to the LCOV report (JavaScript/TypeScript) after the artifact download. check.yml uploads it as lcov.info at the artifact root.'
+        required: false
+        type: string
+        default: 'lcov.info'
       coverage-exclusions:
         description: 'Paths excluded from the coverage % only (still analyzed for bugs/smells): bootstrap/wiring/migrations/mocks.'
         required: false
@@ -120,15 +125,17 @@ jobs:
         id: cov
         env:
           COVERAGE_PATH: ${{ inputs.coverage-path }}
+          LCOV_PATH: ${{ inputs.lcov-path }}
         run: |
           paths=
           [ -f "$COVERAGE_PATH" ] && paths="$COVERAGE_PATH"
           [ -f coverage-integration.out ] && paths="${paths:+${paths},}coverage-integration.out"
-          # No Go coverage file (a Node caller): pass no reportPaths at all.
+          # Pass only the report kinds that exist: none means no coverage.
           arg=
           [ -n "$paths" ] && arg="-Dsonar.go.coverage.reportPaths=${paths}"
+          [ -f "$LCOV_PATH" ] && arg="${arg:+${arg} }-Dsonar.javascript.lcov.reportPaths=${LCOV_PATH}"
           echo "arg=${arg}" >> "$GITHUB_OUTPUT"
-          echo "coverage reportPaths: ${paths:-none}"
+          echo "coverage reportPaths: go=${paths:-none} lcov=$([ -f "$LCOV_PATH" ] && echo "$LCOV_PATH" || echo none)"
 
       - name: Resolve server
         id: server

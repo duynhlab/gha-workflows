@@ -27,6 +27,15 @@ on:
         description: >-
           Test command. Required for go (it must write coverage.out). For node
           it runs after `npm ci` and `npm run build`; empty skips it.
+      coverage-lcov:
+        required: false
+        type: string
+        default: 'coverage/lcov.info'
+        description: >-
+          LCOV report the node command-test writes (Vitest's default with the
+          lcov reporter). When the file exists it is uploaded as the
+          coverage-report artifact for sonarqube.yml; when it does not,
+          nothing is uploaded.
       setup-go:
         required: false
         type: boolean
@@ -166,6 +175,16 @@ jobs:
         with:
           name: coverage-report
           path: coverage.out
+          retention-days: 1
+
+      # A single file uploads without its folders, so sonarqube.yml finds
+      # lcov.info at the root of the downloaded artifact.
+      - name: Archive LCOV coverage (node)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ success() && inputs.language == 'node' && hashFiles(inputs.coverage-lcov) != '' }}
+        with:
+          name: coverage-report
+          path: ${{ inputs.coverage-lcov }}
           retention-days: 1
 
       - name: Coverage Report Summary

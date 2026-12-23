@@ -39,12 +39,12 @@ caller workflows: **[examples/](examples/)**.
 
 | Workflow | Purpose | Features |
 |----------|---------|----------|
-| **[check.yml](.github/workflows/check.yml)** | Test and lint, Go or Node | `language: go \| node`; jobs `Test`, `Lint`, `Integration Test` (Go), coverage summary |
+| **[check.yml](.github/workflows/check.yml)** | Test and lint, Go or Node | `language: go \| node`; jobs `Test`, `Lint`, `Integration Test` (Go), coverage summary; coverage artifact for Sonar (Go `coverage.out`, Node LCOV) |
 | **[security.yml](.github/workflows/security.yml)** | Dependency security, Go or Node | Govulncheck (Go) + Dependency Review (PRs) behind one `Security Gate` check; no CodeQL (SonarQube covers SAST) |
 | **[build.yml](.github/workflows/build.yml)** | Image build, any language | Builds the repository's Dockerfile; scan-before-push for amd64, arm64 scanned by digest after the push; builds once per source tree (`tree-<hash>`): a later push reuses the image and a `v*` tag only adds `X.Y.Z` and `X.Y` to it; no `latest` |
 | **[pr-checks.yml](.github/workflows/pr-checks.yml)** | PR handling | Branch validation (`dev`, `main`, promotion PRs), CODEOWNERS, Slack notifications |
 | **[gitleaks.yml](.github/workflows/gitleaks.yml)** | Secret scanning (source) | Gitleaks CLI, PR diff / full scan, redacted output, SARIF |
-| **[sonarqube.yml](.github/workflows/sonarqube.yml)** | SonarQube Cloud analysis | `region` (default `us`) or `host-url`, Go coverage (unit + integration), Quality Gate |
+| **[sonarqube.yml](.github/workflows/sonarqube.yml)** | SonarQube Cloud analysis | `region` (default `us`) or `host-url`, Go coverage (unit + integration), Node LCOV coverage, Quality Gate |
 | **[trivy-scan.yml](.github/workflows/trivy-scan.yml)** | Image vulnerability report | Trivy post-push scan, SARIF, Google Sheets reporting |
 | **[docker-sign.yml](.github/workflows/docker-sign.yml)** | Cosign image signing | Keyless OIDC signing |
 | **[goreleaser.yml](.github/workflows/goreleaser.yml)** | Go binary release (on `v*` tags) | Archives, `checksums.txt`, cosign signature, syft SBOMs |
