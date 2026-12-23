@@ -124,7 +124,7 @@ jobs:
 
       - name: Coverage Report Summary
         if: success()
-        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@67d6d6c7ad081da0feaa4cf7edfc04ab41d2b081 # this repo; bump with the action
+        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@b585c49eeb9a0e687834eaa949f6d3936c00b057 # this repo; bump with the action
         with:
           coverage-file: coverage.out
           title: Unit Test Coverage
@@ -168,7 +168,7 @@ jobs:
 
       - name: Coverage Report Summary
         if: success()
-        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@67d6d6c7ad081da0feaa4cf7edfc04ab41d2b081 # this repo; bump with the action
+        uses: duynhlab/gha-workflows/.github/actions/coverage-summary@b585c49eeb9a0e687834eaa949f6d3936c00b057 # this repo; bump with the action
         with:
           coverage-file: coverage-integration.out
           title: Integration Test Coverage
