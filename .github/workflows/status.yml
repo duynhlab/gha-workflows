@@ -189,7 +189,7 @@ jobs:
 
       - name: Slack CI Notification
         if: ${{ steps.slack-channel.outputs.slack_channel_id != '' }}
-        uses: duynhlab/gha-workflows/.github/actions/slack-notification@67d6d6c7ad081da0feaa4cf7edfc04ab41d2b081 # this repo; bump with the action
+        uses: duynhlab/gha-workflows/.github/actions/slack-notification@b585c49eeb9a0e687834eaa949f6d3936c00b057 # this repo; bump with the action
         with:
           channel_id: ${{ steps.slack-channel.outputs.slack_channel_id }}
           status: ${{ needs.workflow-status.outputs.status }}
